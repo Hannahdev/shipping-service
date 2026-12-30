@@ -213,5 +213,3 @@ python consumer_main.py                # consumer, separate terminal
 
 pytest tests/ -v                       # 39 tests; 4 more need a live broker
 ```
-
-Full design notes: `LAB4_rabbitmq_payments_shipping.md` in the payment-service repository.
