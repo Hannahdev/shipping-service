@@ -53,6 +53,29 @@ Invalid transitions (e.g. jumping directly from `PREPARING` to `DELIVERED` or at
 | `PATCH` | `/api/shipments/{id}/status` | Update shipment status | `200 OK` / `404 Not Found` / `422 Unprocessable` |
 | `GET` | `/health` | Health check endpoint | `200 OK` |
 
+## Run with Docker
+
+The same image runs two processes: the REST API and the RabbitMQ consumer.
+They share the SQLite file through the `/data` volume.
+
+```bash
+docker build -t shipping-service .
+docker run -d --name rabbitmq -p 5672:5672 rabbitmq:3-management
+docker run -d --name shipping -p 8086:8086 -v shipping-data:/data \
+  -e INTERNAL_API_KEY=<shared-key> shipping-service
+docker run -d --name shipping-consumer -v shipping-data:/data \
+  -e RABBITMQ_URL=amqp://guest:guest@host.docker.internal:5672/%2F \
+  shipping-service python consumer_main.py
+curl http://localhost:8086/health
+```
+
+Prebuilt image: `docker pull hasnaeelmir/msoa-shipping:latest`.
+
+## Authentication (LAB 9)
+
+`POST /api/shipments` and `PATCH /api/shipments/{id}/status` require the header
+`X-Service-Key: <INTERNAL_API_KEY>`. The `GET` endpoints and `/health` are open.
+
 ---
 
 ## Request & Response Examples
@@ -177,16 +200,18 @@ message is **retried**, never turned into a shipment with placeholder data.
 | `CONSUMER_RETRY_DELAY` | `2` | Seconds before retrying a transient failure |
 | `CONSUMER_PREFETCH` | `1` | Unacknowledged messages in flight |
 | `ORDERS_URL` | `http://localhost:8084` | Fallback source for the delivery address |
-| `INTERNAL_API_KEY` | `msoa-internal-dev-key` | Shared secret sent as `X-Service-Key` when calling Orders. Must match Orders' value. |
+| `INTERNAL_API_KEY` | `msoa-internal-dev-key` | Shared secret sent as `X-Service-Key` when calling Orders, and required on write endpoints (LAB 9) |
+| `DATABASE_URL` | `sqlite:///./shipping.db` (`sqlite:////data/shipping.db` in Docker) | Database |
+| `PORT` | `8086` | HTTP port |
 
 ### Run it
 
 ```bash
-docker compose up -d rabbitmq          # from the repository root
+docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3-management
 uvicorn app.main:app --port 8086       # REST API (unchanged)
 python consumer_main.py                # consumer, separate terminal
 
-pytest tests/ -v                       # 33 tests; 4 more need a live broker
+pytest tests/ -v                       # 39 tests; 4 more need a live broker
 ```
 
-Full design notes: `payments/LAB4_rabbitmq_payments_shipping.md`.
+Full design notes: `LAB4_rabbitmq_payments_shipping.md` in the payment-service repository.
